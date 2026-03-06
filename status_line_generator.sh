@@ -19,7 +19,7 @@
 #
 # Env vars:
 #   CLAUDE_USAGE_ENABLED    - "0" to disable usage bars (default: "1")
-#   CLAUDE_USAGE_CACHE_TTL  - cache TTL in seconds (default: 360)
+#   CLAUDE_USAGE_CACHE_TTL  - cache TTL in seconds (default: 60)
 
 # ─── Input ───
 input=$(cat)
@@ -95,7 +95,7 @@ get_oauth_token() {
 
 # ─── Usage: API 呼び出し + キャッシュ ───
 USAGE_CACHE_FILE="/tmp/claude-usage-cache.json"
-USAGE_CACHE_TTL="${CLAUDE_USAGE_CACHE_TTL:-360}"
+USAGE_CACHE_TTL="${CLAUDE_USAGE_CACHE_TTL:-60}"
 
 fetch_usage() {
     local now
