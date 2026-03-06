@@ -94,7 +94,7 @@ get_oauth_token() {
 }
 
 # ─── Usage: API 呼び出し + キャッシュ ───
-USAGE_CACHE_FILE="/tmp/claude-usage-cache.json"
+USAGE_CACHE_FILE="/tmp/claude-usage-cache-$(id -u).json"
 USAGE_CACHE_TTL="${CLAUDE_USAGE_CACHE_TTL:-60}"
 
 fetch_usage() {
@@ -203,9 +203,8 @@ iso_to_epoch() {
     fi
 
     # GNU date: ISO 8601 を直接パース可能
-    if date -d "$iso_time" +%s 2>/dev/null; then
-        return 0
-    fi
+    local gnu_epoch
+    gnu_epoch=$(date -d "$iso_time" +%s 2>/dev/null) && { echo "$gnu_epoch"; return 0; }
 
     # macOS: 手動パース
     local clean_time

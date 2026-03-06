@@ -4,9 +4,13 @@ A drop-in status line script for [Claude Code](https://docs.anthropic.com/en/doc
 
 ```
 ⏰14:30 my-project | 🌿main 📝5 | 💰$1.05 | 🤖Opus 4.6 [high]
+⏱ 5h ▰▰▱▱▱▱▱▱▱▱  22%  Resets 03-06 17:00 (Asia/Tokyo)
+⏱ 7d ▱▱▱▱▱▱▱▱▱▱   2%  Resets 03-13 12:00 (Asia/Tokyo)
 ```
 
 ## What it shows
+
+### Line 1: Session info
 
 | Section | Description |
 |---------|------------|
@@ -17,6 +21,22 @@ A drop-in status line script for [Claude Code](https://docs.anthropic.com/en/doc
 | `💰$1.05` | Session cost in USD |
 | `🔴200k+` | Token overflow warning (hidden when under limit) |
 | `🤖Opus 4.6 [high]` | Current model and effort level |
+
+### Lines 2-3: Usage limit bars
+
+| Section | Description |
+|---------|------------|
+| `⏱ 5h` | 5-hour rate limit utilization |
+| `⏱ 7d` | 7-day rate limit utilization |
+| `▰▰▱▱▱▱▱▱▱▱` | Progress bar (10 segments, ANSI colored) |
+| `22%` | Utilization percentage |
+| `Resets 03-06 17:00` | Reset time in MM-DD HH:MM format |
+| `(Asia/Tokyo)` | Local timezone (IANA name) |
+
+**Color thresholds:**
+- Green (`#97C9C3`): 0–49%
+- Yellow (`#E5C07B`): 50–79%
+- Red (`#E06C75`): 80–100%
 
 ## Setup
 
@@ -43,7 +63,9 @@ The status line will appear once Claude Code refreshes (typically within seconds
 
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) v2.1+
 - `jq` (JSON parsing)
+- `curl` (usage API calls)
 - `git` (optional — for branch/status info)
+- OAuth login (usage bars require `claude login` — API key auth is not supported)
 
 ## How it works
 
@@ -58,6 +80,8 @@ Claude Code pipes a JSON object to the status line script via stdin on each refr
 | Context usage | stdin JSON | `.context_window.used_percentage` | *(available, not displayed)* |
 | Effort level | `~/.claude/settings.json` | `.effortLevel` | base, extended |
 | Git branch/status | local `git` commands | — | base, extended |
+| 5h/7d utilization | Anthropic OAuth usage API | `.five_hour.utilization` / `.seven_day.utilization` | base, extended |
+| Reset times | Anthropic OAuth usage API | `.five_hour.resets_at` / `.seven_day.resets_at` | base, extended |
 
 ### Status line input JSON
 
@@ -73,13 +97,34 @@ Claude Code pipes a JSON object to the status line script via stdin on each refr
 }
 ```
 
+### Usage API
+
+The script calls `https://api.anthropic.com/api/oauth/usage` with the OAuth token from:
+- **macOS**: Keychain (`Claude Code-credentials`)
+- **Linux / WSL**: `~/.claude/.credentials.json`
+
+An `anthropic-beta: oauth-2025-04-20` header is required for authentication.
+
+> **Note**: This is a beta header and may change in future Claude Code releases. If usage bars stop working after an update, check for a newer header value in the [Claude Code changelog](https://docs.anthropic.com/en/docs/claude-code).
+
+Results are cached to `/tmp/claude-usage-cache-<UID>.json` (default: 60 seconds TTL) to avoid excessive API calls, since the status line script runs on every refresh. The UID suffix prevents conflicts in multi-user environments.
+
 ### Why effort level comes from settings.json
 
 `effortLevel` is **not** included in the status line input JSON (as of Claude Code v2.1). The script reads it from `~/.claude/settings.json` as a workaround. When effort is set to "high" (the default), Claude Code removes the key entirely — so the script falls back to `"high"`.
 
+## Configuration
+
+| Env var | Default | Description |
+|---------|---------|-------------|
+| `CLAUDE_USAGE_ENABLED` | `1` | Set to `0` to disable usage bars |
+| `CLAUDE_USAGE_CACHE_TTL` | `60` | Usage API cache TTL in seconds |
+
 ## Extended: cost tracking across sessions
 
 The base script shows only the current session's cost. For daily/weekly cumulative tracking:
+
+> **Note**: The extended cost tracking variant does not yet include usage limit bars. Use the base script if you need usage bars.
 
 ```bash
 curl -o ~/.claude/scripts/status_line_generator.sh \
@@ -103,7 +148,7 @@ export CLAUDE_CURRENCY_SYMBOL=¥
 ⏰14:30 my-project | 🌿main 📝5 | 💰¥154 (D:¥470/W:¥2261) | 🤖Opus 4.6 [high]
 ```
 
-### Configuration
+### Cost tracking configuration
 
 | Env var | Default | Description |
 |---------|---------|-------------|
@@ -123,11 +168,13 @@ Fork this script and make it yours. Some ideas:
 
 ## Design principles
 
-- **Never fail** — A status line that crashes is worse than one with partial info. All side effects (cost tracking, file I/O) are guarded with `|| true`. Display always proceeds.
+- **Never fail** — A status line that crashes is worse than one with partial info. All side effects (cost tracking, API calls, file I/O) are guarded with `|| true`. Display always proceeds.
 - **No `set -e`** — Intentionally omitted. Each operation is independently resilient rather than failing fast. This is the correct trade-off for a script that runs on every status line refresh.
+- **Graceful degradation** — If OAuth token is unavailable or the API fails, line 1 still displays. Usage bars only appear when data is available.
 - **Auto-purge** — The cost tracking variant removes sessions older than 30 days to prevent unbounded growth.
 - **Session-ID keyed** — Cost is tracked per session ID, not per invocation. The script runs on every refresh (multiple times per second), so naive append-based tracking would inflate costs by orders of magnitude.
-- **ShellCheck clean** — All scripts pass [ShellCheck](https://www.shellcheck.net/) with zero warnings.
+- **Cached API calls** — Usage data is cached for 60 seconds to prevent excessive API calls while keeping the display reasonably up-to-date.
+- **Cross-platform** — macOS (Keychain) and Linux/WSL (credentials file) are both supported for OAuth token retrieval. ISO 8601 date parsing handles both macOS `date -j` and GNU `date -d`.
 
 ## Testing
 
@@ -166,7 +213,7 @@ MIT
 
 > ステータスラインって、地味だけど毎秒目に入るものでしょう？
 > だからこそ「本当に必要な情報だけ」を、一目で。
-> モデル、Effort、コスト、Gitの状態 — これだけあれば十分よ。
+> モデル、Effort、コスト、Gitの状態、そして使用量 — これだけあれば十分よ。
 >
 > フォークして、あなたの好みに仕上げて頂戴。
 >
