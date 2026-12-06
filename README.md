@@ -4,8 +4,9 @@ A drop-in status line script for [Claude Code](https://docs.anthropic.com/en/doc
 
 ```
 ⏰14:30 my-project | 🌿main 📝5 | 💰$1.05 | 🤖Opus 4.6 [high]
-⏱ 5h ▰▰▱▱▱▱▱▱▱▱  22%  Resets 03-06 17:00 (Asia/Tokyo)
-⏱ 7d ▱▱▱▱▱▱▱▱▱▱   2%  Resets 03-13 12:00 (Asia/Tokyo)
+◐ ctx ▰▰▰▰▱▱▱▱▱▱  45%  90k tokens
+⏱ 5h  ▰▰▱▱▱▱▱▱▱▱  22%  Resets 03-06 17:00 (Asia/Tokyo)
+⏱ 7d  ▱▱▱▱▱▱▱▱▱▱   2%  Resets 03-13 12:00 (Asia/Tokyo)
 ```
 
 ## What it shows
@@ -22,7 +23,18 @@ A drop-in status line script for [Claude Code](https://docs.anthropic.com/en/doc
 | `🔴200k+` | Token overflow warning (hidden when under limit) |
 | `🤖Opus 4.6 [high]` | Current model and effort level |
 
-### Lines 2-3: Usage limit bars
+### Line 2: Context usage
+
+| Section | Description |
+|---------|------------|
+| `◐ ctx` | Context window usage (`.context_window.used_percentage` from stdin JSON) |
+| `▰▰▰▰▱▱▱▱▱▱` | Progress bar — blue below 80%, red at 80% and above (auto-compaction is near) |
+| `45%` | Usage percentage. Since Claude Code v2.1.336 this is measured against the auto-compact window |
+| `90k tokens` | Tokens currently in context (`.context_window.total_input_tokens`, hidden when 0) |
+
+The row is hidden while the percentage is `null` (early in a session). It reads stdin only, so it is shown even when usage bars are disabled or the usage API fails.
+
+### Lines 3-4: Usage limit bars
 
 | Section | Description |
 |---------|------------|
@@ -77,7 +89,7 @@ Claude Code pipes a JSON object to the status line script via stdin on each refr
 | Session cost | stdin JSON | `.cost.total_cost_usd` | base, extended |
 | Session ID | stdin JSON | `.session_id` | extended only |
 | Token overflow | stdin JSON | `.exceeds_200k_tokens` | base, extended |
-| Context usage | stdin JSON | `.context_window.used_percentage` | *(available, not displayed)* |
+| Context usage | stdin JSON | `.context_window.used_percentage` / `.context_window.total_input_tokens` | base |
 | Effort level | `~/.claude/settings.json` | `.effortLevel` | base, extended |
 | Git branch/status | local `git` commands | — | base, extended |
 | 5h/7d utilization | Anthropic OAuth usage API | `.five_hour.utilization` / `.seven_day.utilization` | base, extended |

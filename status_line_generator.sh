@@ -69,7 +69,79 @@ printf '⏰%s %s | %s | 💰%s%s%s' \
     "$token_warn" \
     "$model_str"
 
-# ─── Usage bars (lines 2-3) ───
+# ─── 色とバー（ctx / 5h / 7d 共通） ───
+COLOR_GREEN='\033[38;2;151;201;195m'
+COLOR_YELLOW='\033[38;2;229;192;123m'
+COLOR_RED='\033[38;2;224;108;117m'
+COLOR_BLUE='\033[38;2;97;175;239m'
+COLOR_DIM='\033[2m'
+COLOR_RESET='\033[0m'
+
+usage_color() {
+    local pct=$1
+    if [ "$pct" -ge 80 ]; then
+        echo "$COLOR_RED"
+    elif [ "$pct" -ge 50 ]; then
+        echo "$COLOR_YELLOW"
+    else
+        echo "$COLOR_GREEN"
+    fi
+}
+
+# ctx 行の色: 5h/7d と見分けるため 80% 未満は青、80% 以上（自動圧縮が近い）は赤
+context_color() {
+    if [ "$1" -ge 80 ]; then
+        echo "$COLOR_RED"
+    else
+        echo "$COLOR_BLUE"
+    fi
+}
+
+# 使い方: progress_bar <pct> [色]（色を省くと usage_color で決める）
+progress_bar() {
+    local pct=$1
+    local segments=10
+    local filled=$(( pct * segments / 100 ))
+    # 上限クランプ
+    if [ "$filled" -gt "$segments" ]; then
+        filled=$segments
+    fi
+    local empty=$(( segments - filled ))
+
+    local color=${2:-}
+    [ -n "$color" ] || color=$(usage_color "$pct")
+
+    local bar="${color}"
+    local i
+    for (( i = 0; i < filled; i++ )); do
+        bar="${bar}▰"
+    done
+    bar="${bar}${COLOR_DIM}"
+    for (( i = 0; i < empty; i++ )); do
+        bar="${bar}▱"
+    done
+    bar="${bar}${COLOR_RESET}"
+    echo "$bar"
+}
+
+# ─── ctx 行（5h の上） ───
+# 値は stdin の JSON から取るため、usage の設定や API の取得結果に依らず出す。
+# used_percentage は自動圧縮までの量に対する割合（v2.1.336 以降）。会話の開始直後など null のときは出さない
+render_context_row() {
+    local pct_raw pct_int tokens token_str="" color
+    pct_raw=$(json_val '.context_window.used_percentage // empty')
+    pct_int=${pct_raw%.*}
+    # 数値（0 以上の整数部）でなければ出さない
+    case "$pct_int" in ''|*[!0-9]*) return 0 ;; esac
+    tokens=$(json_val '.context_window.total_input_tokens // empty')
+    case "$tokens" in ''|*[!0-9]*|0) ;; *) token_str="  $(( (tokens + 500) / 1000 ))k tokens" ;; esac
+    color=$(context_color "$pct_int")
+    printf '\n%b%s%b %b %b%3d%%%b%s' \
+        "$color" "◐ ctx" "$COLOR_RESET" "$(progress_bar "$pct_int" "$color")" "$color" "$pct_int" "$COLOR_RESET" "$token_str"
+}
+render_context_row || true
+
+# ─── Usage bars (5h / 7d) ───
 # 無効化されていたらスキップ
 if [ "${CLAUDE_USAGE_ENABLED:-1}" = "0" ]; then
     exit 0
@@ -148,51 +220,6 @@ fetch_usage() {
         return 0
     fi
     return 1
-}
-
-# ─── Usage: プログレスバー生成 ───
-# ANSI カラーコード
-COLOR_GREEN='\033[38;2;151;201;195m'
-COLOR_YELLOW='\033[38;2;229;192;123m'
-COLOR_RED='\033[38;2;224;108;117m'
-COLOR_DIM='\033[2m'
-COLOR_RESET='\033[0m'
-
-usage_color() {
-    local pct=$1
-    if [ "$pct" -ge 80 ]; then
-        echo "$COLOR_RED"
-    elif [ "$pct" -ge 50 ]; then
-        echo "$COLOR_YELLOW"
-    else
-        echo "$COLOR_GREEN"
-    fi
-}
-
-progress_bar() {
-    local pct=$1
-    local segments=10
-    local filled=$(( pct * segments / 100 ))
-    # 上限クランプ
-    if [ "$filled" -gt "$segments" ]; then
-        filled=$segments
-    fi
-    local empty=$(( segments - filled ))
-
-    local color
-    color=$(usage_color "$pct")
-
-    local bar="${color}"
-    local i
-    for (( i = 0; i < filled; i++ )); do
-        bar="${bar}▰"
-    done
-    bar="${bar}${COLOR_DIM}"
-    for (( i = 0; i < empty; i++ )); do
-        bar="${bar}▱"
-    done
-    bar="${bar}${COLOR_RESET}"
-    echo "$bar"
 }
 
 # ─── Usage: ISO 8601 → epoch 変換 ───
@@ -278,7 +305,7 @@ render_usage_lines() {
     fi
 
     # 共通の行出力関数
-    # フォーマット: "5h ▰▰▱▱▱▱▱▱▱▱  22%  Resets 03-06 17:00"
+    # フォーマット: "⏱ 5h  ▰▰▱▱▱▱▱▱▱▱  22%  Resets 03-06 17:00"（ラベルは ctx 行と同じ幅）
     render_usage_row() {
         local label=$1 pct_raw=$2 reset_iso=$3
         local pct_int=${pct_raw%.*}
@@ -295,12 +322,12 @@ render_usage_lines() {
 
     # 5h 行
     if [ -n "$five_hour_pct" ]; then
-        render_usage_row "⏱ 5h" "$five_hour_pct" "$five_hour_reset"
+        render_usage_row "⏱ 5h " "$five_hour_pct" "$five_hour_reset"
     fi
 
     # 7d 行
     if [ -n "$seven_day_pct" ]; then
-        render_usage_row "⏱ 7d" "$seven_day_pct" "$seven_day_reset"
+        render_usage_row "⏱ 7d " "$seven_day_pct" "$seven_day_reset"
     fi
 }
 
